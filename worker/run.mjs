@@ -112,15 +112,26 @@ try {
         const problems = [];
         for (const num of cfg.recipients) {
           const tag = '...' + String(num).slice(-4);
+          let target = toJid(num);
           try {
-            const [hit] = (await sock.onWhatsApp(String(num).replace(/\D/g, ''))) || [];
-            if (!hit?.exists) { problems.push(`${tag} is not on WhatsApp (check the country code)`); continue; }
-            await sock.sendMessage(hit.jid || toJid(num), {
-              document: att.content,
-              mimetype: att.contentType || 'application/pdf',
-              fileName,
-              caption,
-            });
+            // Look the number up first. If the lookup itself fails, still try to send directly.
+            try {
+              const [hit] = (await sock.onWhatsApp(String(num).replace(/\D/g, ''))) || [];
+              if (hit && hit.exists === false) { problems.push(`${tag} is not on WhatsApp (check the country code)`); continue; }
+              if (hit?.jid) target = hit.jid;
+            } catch (e) { console.log('Number lookup skipped:', e.message); }
+            try {
+              await sock.sendMessage(target, {
+                document: att.content,
+                mimetype: att.contentType || 'application/pdf',
+                fileName,
+                caption,
+              });
+            } catch (e) {
+              // Plain text still works when documents are refused; report which step failed.
+              problems.push(`${tag}: sending the file failed (${e.message}, status ${e.output?.statusCode ?? e.data ?? 'n/a'})`);
+              continue;
+            }
             okCount++;
           } catch (e) {
             problems.push(`${tag}: ${e.message}`);
