@@ -1,0 +1,58 @@
+name: Mail listener
+
+# Keeps a live connection to your mailbox and forwards invoices the moment mail arrives.
+# The schedule below does NOT check mail. It only restarts the listener if it ever stopped,
+# and exits within seconds when a listener is already running.
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # lets a listener start its replacement before its 6 hour limit
+
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - name: Is a listener already running?
+        id: alive
+        env:
+          URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: |
+          body=$(curl -fsS -H "Authorization: Bearer $TOKEN" "${URL%/}/get/listener:beat" || echo '{}')
+          if echo "$body" | grep -q '"result":"'; then
+            echo "running=true" >> "$GITHUB_OUTPUT"
+            echo "A listener is already running. Nothing to do."
+          else
+            echo "running=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.alive.outputs.running != 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.alive.outputs.running != 'true'
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        if: steps.alive.outputs.running != 'true'
+        working-directory: worker
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Listen for mail
+        if: steps.alive.outputs.running != 'true'
+        working-directory: worker
+        run: node listen.mjs
+        env:
+          IMAP_HOST: ${{ secrets.IMAP_HOST }}
+          IMAP_PORT: ${{ secrets.IMAP_PORT }}
+          IMAP_USER: ${{ secrets.IMAP_USER }}
+          IMAP_PASS: ${{ secrets.IMAP_PASS }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

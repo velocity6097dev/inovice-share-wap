@@ -13,25 +13,38 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const b = req.body || {};
+      if (b.action === 'clearLog') {
+        await redis.del('log');
+        return res.status(200).json({ ok: true });
+      }
       const config = {
         senders: clean(b.senders, (s) => s.toLowerCase()),
         keywords: clean(b.keywords, (s) => s.toLowerCase()),
         recipients: clean(b.recipients, (s) => { const d = s.replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; }),
         onlyPdf: b.onlyPdf !== false,
       };
-      await redis.set('config', JSON.stringify(config));
+      // Ask a running listener to look at the inbox again, so mail that was waiting on a setting goes out now.
+      await redis.pipeline([
+        ['SET', 'config', JSON.stringify(config)],
+        ['SET', 'sweep:request', String(Date.now()), 'EX', 600],
+      ]);
       return res.status(200).json({ ok: true, config });
     }
 
-    const [cfgRaw, lastRun, logRaw] = await redis.pipeline([
+    const [cfgRaw, logRaw, beatRaw] = await redis.pipeline([
       ['GET', 'config'],
-      ['GET', 'lastRun'],
-      ['LRANGE', 'log', 0, 49],
+      ['LRANGE', 'log', 0, 99],
+      ['GET', 'listener:beat'],
     ]);
+    let listener = { alive: false };
+    try {
+      if (beatRaw) { const { id, ...rest } = JSON.parse(beatRaw); listener = { alive: true, ...rest }; }
+    } catch { /* ignore a damaged heartbeat */ }
     return res.status(200).json({
-      config: cfgRaw ? JSON.parse(cfgRaw) : DEFAULT_CONFIG,
-      lastRun,
-      log: (logRaw || []).map((l) => JSON.parse(l)),
+      config: { ...DEFAULT_CONFIG, ...(cfgRaw ? JSON.parse(cfgRaw) : {}) },
+      log: (logRaw || []).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean),
+      listener,
+      now: Date.now(),
     });
   } catch (e) {
     return res.status(500).json({ error: e.message });

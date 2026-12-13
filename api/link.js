@@ -32,9 +32,15 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const { action, phone } = req.body || {};
-      if (action === 'run') {
-        await dispatch('poll.yml');
-        return res.status(200).json({ ok: true });
+      if (action === 'run' || action === 'start') {
+        // A live listener only needs a nudge. If none is running, start one (it checks the inbox as it starts).
+        const alive = await redis.get('listener:beat');
+        if (alive) {
+          if (action === 'run') await redis.cmd('SET', 'sweep:request', String(Date.now()), 'EX', 600);
+          return res.status(200).json({ ok: true, mode: action === 'run' ? 'checking' : 'already' });
+        }
+        await dispatch('listen.yml');
+        return res.status(200).json({ ok: true, mode: 'started' });
       }
       if (action === 'link') {
         let digits = String(phone || '').replace(/\D/g, '');
