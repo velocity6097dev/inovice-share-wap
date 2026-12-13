@@ -99,6 +99,7 @@ try {
   if (jobs.length) {
     if (!(await isLinked(redis))) throw new Error('WhatsApp is not linked yet. Open the dashboard and link it. This mail will be sent after linking.');
     sock = await connectWA(redis);
+    await sleep(3000); // let the session settle before sending
   }
 
   for (const { uid, job } of plan) {
@@ -107,16 +108,28 @@ try {
       for (const att of job.atts) {
         const fileName = att.filename || 'invoice.pdf';
         const caption = `Invoice received\nFrom: ${job.from}\nSubject: ${job.subject}`;
+        let okCount = 0;
+        const problems = [];
         for (const num of cfg.recipients) {
-          await sock.sendMessage(toJid(num), {
-            document: att.content,
-            mimetype: att.contentType || 'application/pdf',
-            fileName,
-            caption,
-          });
+          const tag = '...' + String(num).slice(-4);
+          try {
+            const [hit] = (await sock.onWhatsApp(String(num).replace(/\D/g, ''))) || [];
+            if (!hit?.exists) { problems.push(`${tag} is not on WhatsApp (check the country code)`); continue; }
+            await sock.sendMessage(hit.jid || toJid(num), {
+              document: att.content,
+              mimetype: att.contentType || 'application/pdf',
+              fileName,
+              caption,
+            });
+            okCount++;
+          } catch (e) {
+            problems.push(`${tag}: ${e.message}`);
+          }
           await sleep(4000 + Math.random() * 4000); // human-like gap between sends
         }
-        await addLog({ status: 'sent', from: job.from, subject: job.subject, file: fileName, to: cfg.recipients.length + ' number(s)' });
+        if (!okCount) throw new Error('Could not send to any number. ' + problems.join('; '));
+        if (problems.length) await addLog({ status: 'error', from: job.from, subject: job.subject, msg: 'Some numbers failed: ' + problems.join('; ') });
+        await addLog({ status: 'sent', from: job.from, subject: job.subject, file: fileName, to: okCount + ' number(s)' });
       }
       advanceTo = uid;
       await redis.del(`fail:${uid}`);

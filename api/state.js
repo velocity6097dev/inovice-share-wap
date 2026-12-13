@@ -16,7 +16,7 @@ export default async function handler(req, res) {
       const config = {
         senders: clean(b.senders, (s) => s.toLowerCase()),
         keywords: clean(b.keywords, (s) => s.toLowerCase()),
-        recipients: clean(b.recipients, (s) => s.replace(/\D/g, '')),
+        recipients: clean(b.recipients, (s) => { const d = s.replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; }),
         onlyPdf: b.onlyPdf !== false,
       };
       await redis.set('config', JSON.stringify(config));
