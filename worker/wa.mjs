@@ -45,7 +45,12 @@ async function useRedisAuthState(redis, prefix = 'wa:') {
   };
 }
 
-export async function connectWA(redis, { pairPhone, timeoutMs = 90000 } = {}) {
+export async function isLinked(redis) {
+  const raw = await redis.get('wa:creds');
+  return !!raw && raw.includes('"registered":true');
+}
+
+export async function connectWA(redis, { pairPhone, onCode, timeoutMs = 90000 } = {}) {
   const { state, saveCreds } = await useRedisAuthState(redis);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -70,9 +75,8 @@ export async function connectWA(redis, { pairPhone, timeoutMs = 90000 } = {}) {
         setTimeout(async () => {
           try {
             const code = await sock.requestPairingCode(pairPhone);
-            console.log('\n=== PAIRING CODE:', code, '===');
-            console.log('WhatsApp Business app > Settings > Linked devices > Link a device > Link with phone number instead\n');
-          } catch (e) { console.error('Could not get pairing code:', e.message); }
+            if (onCode) await onCode(code);
+          } catch (e) { console.error('Could not get pairing code.'); }
         }, 3000);
       }
 

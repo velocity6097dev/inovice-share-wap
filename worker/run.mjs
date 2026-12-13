@@ -2,7 +2,7 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { redisFromEnv, DEFAULT_CONFIG } from '../lib/redis.mjs';
-import { connectWA, toJid, sleep } from './wa.mjs';
+import { connectWA, isLinked, toJid, sleep } from './wa.mjs';
 
 const MAX_PER_RUN = 10;   // mails handled per run (keeps runs short)
 const MAX_ATTEMPTS = 3;   // give up on a mail after this many failed sends
@@ -30,7 +30,11 @@ const imap = new ImapFlow({
 const plan = []; // [{uid, job|null}]
 let lastUid = 0;
 
-await imap.connect();
+try { await imap.connect(); } catch (e) {
+  await addLog({ status: 'error', msg: 'Mailbox login failed. Check IMAP_HOST, IMAP_USER and IMAP_PASS, and that IMAP is enabled.' });
+  console.error('IMAP connection failed');
+  process.exit(1);
+}
 const lock = await imap.getMailboxLock('INBOX');
 try {
   const validity = String(imap.mailbox.uidValidity);
@@ -92,7 +96,10 @@ if (jobs.length && !cfg.recipients.length) {
 
 let sock = null;
 try {
-  if (jobs.length) sock = await connectWA(redis);
+  if (jobs.length) {
+    if (!(await isLinked(redis))) throw new Error('WhatsApp is not linked yet. Open the dashboard and link it. This mail will be sent after linking.');
+    sock = await connectWA(redis);
+  }
 
   for (const { uid, job } of plan) {
     if (!job) { advanceTo = uid; continue; }
@@ -121,8 +128,8 @@ try {
     }
   }
 } catch (e) {
-  await addLog({ status: 'error', msg: `WhatsApp connection failed: ${e.message}` });
-  console.error(e);
+  await addLog({ status: 'error', msg: e.message });
+  console.error('Run stopped:', e.message);
 } finally {
   if (advanceTo > lastUid) await redis.set('lastUid', String(advanceTo));
   if (sock) { await sleep(4000); sock.end(undefined); }

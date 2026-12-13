@@ -40,6 +40,12 @@ th{font-weight:500;color:var(--muted)}
 .wrap{overflow-x:auto}
 #login{max-width:360px;margin:12vh auto 0}
 .hide{display:none}
+input[type=text],input[type=tel]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;width:230px;max-width:100%}
+input[type=tel]:focus{outline:2px solid var(--accent);outline-offset:1px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:500;border:1px solid var(--line)}
+.pill.ok{color:var(--good);border-color:var(--good)} .pill.no{color:var(--bad);border-color:var(--bad)}
+#code{font-size:30px;font-weight:600;letter-spacing:.14em;margin:10px 0 2px}
+#linkmsg{font-size:13.5px;color:var(--muted);margin-top:8px}
 </style>
 </head>
 <body>
@@ -54,6 +60,17 @@ th{font-weight:500;color:var(--muted)}
   <section id="app" class="hide">
     <h1>Invoice forwarder</h1>
     <p class="sub" id="last">Last mail check: –</p>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>WhatsApp connection</h2><span id="wastate" class="pill">Checking…</span></div>
+      <p class="hint">Link the WhatsApp number that will send the invoices. You do this once; your computer does not need to stay on.</p>
+      <div class="row">
+        <input id="phone" type="tel" placeholder="WhatsApp number, e.g. 919876543210" inputmode="numeric">
+        <button id="link">Get pairing code</button>
+      </div>
+      <div id="code"></div>
+      <div id="linkmsg"></div>
+    </div>
 
     <div class="panel">
       <div class="grid">
@@ -78,7 +95,8 @@ th{font-weight:500;color:var(--muted)}
     </div>
 
     <div class="panel">
-      <div class="row" style="justify-content:space-between"><h2>Recent activity</h2><button class="ghost" id="refresh">Refresh</button></div>
+      <div class="row" style="justify-content:space-between"><h2>Recent activity</h2><span class="row"><button class="ghost" id="runnow">Check mail now</button><button class="ghost" id="refresh">Refresh</button></span></div>
+      <p id="runmsg" class="hint" style="margin-top:6px"></p>
       <div class="wrap"><table>
         <thead><tr><th>Time</th><th>Result</th><th>Details</th></tr></thead>
         <tbody id="log"><tr><td colspan="3" style="color:var(--muted)">Nothing yet. Activity appears here after the first mail check.</td></tr></tbody>
@@ -92,8 +110,8 @@ const $ = (id) => document.getElementById(id);
 const lines = (id) => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
 let pass = sessionStorage.getItem('pw') || '';
 
-async function api(method, body) {
-  const r = await fetch('/api/state', {
+async function api(method, body, path = '/api/state') {
+  const r = await fetch(path, {
     method, headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
     body: body ? JSON.stringify(body) : undefined
   });
@@ -120,6 +138,7 @@ async function load() {
   const d = await api('GET');
   $('login').classList.add('hide'); $('app').classList.remove('hide');
   render(d);
+  refreshLink().then((busy) => busy && startPolling()).catch(() => {});
 }
 $('enter').onclick = async () => {
   pass = $('pw').value; $('loginmsg').textContent = '';
@@ -135,6 +154,52 @@ $('save').onclick = async () => {
     $('status').textContent = 'Saved. The next mail check will use these settings.';
   } catch (e) { $('status').textContent = e.message; }
 };
+
+// ----- WhatsApp linking -----
+let pollTimer = null;
+function showLinked(linked) {
+  const el = $('wastate');
+  el.textContent = linked ? 'Linked' : 'Not linked';
+  el.className = 'pill ' + (linked ? 'ok' : 'no');
+  $('link').textContent = linked ? 'Link again' : 'Get pairing code';
+}
+async function refreshLink() {
+  const d = await api('GET', null, '/api/link');
+  showLinked(d.linked);
+  const st = d.link && d.link.status;
+  const fresh = d.link && Date.now() - d.link.at < 6 * 60 * 1000;
+  if (fresh && st === 'queued') { $('code').textContent = ''; $('linkmsg').textContent = 'Starting. This takes about 30 to 60 seconds.'; return true; }
+  if (fresh && st === 'starting') { $('linkmsg').textContent = 'Connecting to WhatsApp…'; return true; }
+  if (fresh && st === 'code' && d.code) {
+    $('code').textContent = d.code;
+    $('linkmsg').textContent = 'On your phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead. Enter this code now.';
+    return true;
+  }
+  if (fresh && st === 'linked') { $('code').textContent = ''; $('linkmsg').textContent = 'WhatsApp is linked. Invoices will now be sent automatically.'; return false; }
+  if (fresh && st === 'failed') { $('code').textContent = ''; $('linkmsg').textContent = 'Linking failed: ' + (d.link.msg || 'unknown error') + '. Press the button to try again.'; return false; }
+  return false;
+}
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try { if (!(await refreshLink())) clearInterval(pollTimer); } catch (e) { $('linkmsg').textContent = e.message; clearInterval(pollTimer); }
+  }, 3000);
+}
+$('link').onclick = async () => {
+  if ($('wastate').textContent === 'Linked' && !confirm('WhatsApp is already linked. Link again? The current link will be replaced.')) return;
+  $('linkmsg').textContent = 'Asking GitHub to start…'; $('code').textContent = '';
+  try {
+    await api('POST', { action: 'link', phone: $('phone').value }, '/api/link');
+    $('linkmsg').textContent = 'Starting. This takes about 30 to 60 seconds.';
+    startPolling();
+  } catch (e) { $('linkmsg').textContent = e.message; }
+};
+$('runnow').onclick = async () => {
+  $('runmsg').textContent = 'Starting a mail check…';
+  try { await api('POST', { action: 'run' }, '/api/link'); $('runmsg').textContent = 'Started. Press Refresh in about a minute to see the result.'; }
+  catch (e) { $('runmsg').textContent = e.message; }
+};
+
 if (pass) load().catch(() => sessionStorage.removeItem('pw'));
 </script>
 </body>

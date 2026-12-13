@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: poll-mail
+  group: wa-session
   cancel-in-progress: false
 
 jobs:

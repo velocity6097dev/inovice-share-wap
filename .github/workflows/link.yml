@@ -1,0 +1,27 @@
+name: Link WhatsApp
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: wa-session
+  cancel-in-progress: false
+
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        working-directory: worker
+        run: npm install --omit=dev --no-audit --no-fund
+      - name: Link
+        working-directory: worker
+        run: node link.mjs
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
