@@ -22,6 +22,8 @@ export default async function handler(req, res) {
         keywords: clean(b.keywords, (s) => s.toLowerCase()),
         recipients: clean(b.recipients, (s) => { const d = s.replace(/\D/g, ''); return d.length === 10 ? '91' + d : d; }),
         onlyPdf: b.onlyPdf !== false,
+        excludeKeywords: clean(b.excludeKeywords, (s) => s.toLowerCase()),
+        skipDuplicates: b.skipDuplicates !== false,
       };
       // Ask a running listener to look at the inbox again, so mail that was waiting on a setting goes out now.
       await redis.pipeline([

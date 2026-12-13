@@ -266,6 +266,15 @@ body:has(dialog[open]){overflow:hidden}
         <p class="hint">A word or phrase, like invoice or tax invoice.</p>
         <div id="fKeywords" data-label="Keywords"></div>
       </div>
+      <div>
+        <p class="label">Never forward when the subject or file name has</p>
+        <p class="hint">Words to leave out, like fiin. A mail or file with one of these is skipped even if it matches above.</p>
+        <div id="fExclude" data-label="Words to leave out"></div>
+      </div>
+      <button class="switch" id="skipDup" type="button" role="switch" aria-checked="true">
+        <span class="track" aria-hidden="true"></span>
+        <span><strong>Send each invoice only once</strong><small>If the same invoice number (like 1200677961) arrives again in another mail, the copy is not sent.</small></span>
+      </button>
       <button class="switch" id="onlyPdf" type="button" role="switch" aria-checked="true">
         <span class="track" aria-hidden="true"></span>
         <span><strong>PDF attachments only</strong><small>Turn off to also send other attached files, like images or spreadsheets.</small></span>
@@ -316,7 +325,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const S = {
   pass: sessionStorage.getItem('pw') || '',
-  cfg: { senders: [], keywords: [], recipients: [], onlyPdf: true },
+  cfg: { senders: [], keywords: [], recipients: [], onlyPdf: true, excludeKeywords: [], skipDuplicates: true },
   saved: '', log: [], listener: { alive: false }, offset: 0,
   filter: 'all', linked: null, linkInfo: null, startingUntil: 0, topSeen: null, loadedOnce: false, updatedAt: 0,
 };
@@ -398,6 +407,8 @@ const FIELDS = {
     bad: 'Enter an email address or a domain, like vendor.com.' },
   keywords: { el: 'fKeywords', placeholder: 'Add a word and press Enter',
     norm: (v) => (v.length <= 60 ? v.toLowerCase() : null), bad: 'That keyword is too long.' },
+  excludeKeywords: { el: 'fExclude', placeholder: 'Add a word and press Enter',
+    norm: (v) => (v.length <= 60 ? v.toLowerCase() : null), bad: 'That word is too long.' },
   recipients: { el: 'fRecipients', placeholder: 'Add a number and press Enter', fmt: fmtPhone, mode: 'numeric',
     norm: (v) => { let d = v.replace(/\D/g, ''); if (d.length === 10) d = '91' + d; return d.length >= 11 && d.length <= 15 ? d : null; },
     bad: 'Enter the number with its country code, like 919876543210.' },
@@ -444,14 +455,16 @@ function drawChips() {
     });
   }
   const sw = $('onlyPdf'); sw.setAttribute('aria-checked', String(S.cfg.onlyPdf !== false));
+  $('skipDup').setAttribute('aria-checked', String(S.cfg.skipDuplicates !== false));
 }
 const isDirty = () => JSON.stringify(S.cfg) !== S.saved;
 function changed() { drawChips(); $('savebar').classList.toggle('show', isDirty()); }
 function adoptConfig(c) {
-  S.cfg = { senders: [...(c.senders || [])], keywords: [...(c.keywords || [])], recipients: [...(c.recipients || [])], onlyPdf: c.onlyPdf !== false };
+  S.cfg = { senders: [...(c.senders || [])], keywords: [...(c.keywords || [])], recipients: [...(c.recipients || [])], onlyPdf: c.onlyPdf !== false, excludeKeywords: [...(c.excludeKeywords || [])], skipDuplicates: c.skipDuplicates !== false };
   S.saved = JSON.stringify(S.cfg); changed();
 }
 $('onlyPdf').onclick = () => { S.cfg.onlyPdf = !(S.cfg.onlyPdf !== false); changed(); };
+$('skipDup').onclick = () => { S.cfg.skipDuplicates = !(S.cfg.skipDuplicates !== false); changed(); };
 $('discard').onclick = () => { adoptConfig(JSON.parse(S.saved)); toast('Changes discarded'); };
 $('save').onclick = () => busy($('save'), async () => {
   try {

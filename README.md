@@ -22,6 +22,15 @@ A live listener on GitHub Actions keeps one connection to your inbox open. The m
 - If your mail server cannot send instant alerts, the dashboard says so and the inbox is checked every minute instead.
 - **Check inbox now** asks the running listener to look again; it picks the request up within a minute. Saving settings does the same, so a mail that was waiting for a recipient number goes out right after you save.
 
+## Duplicates and words to leave out
+
+- **Send each invoice only once** (on by default). The invoice number (9 to 12 digits, like `1200677961`) is read from the file name, then the subject. The first copy is forwarded; any later mail with the same number is skipped and shown under Recent activity as "Duplicate". If there is no number, two files with identical content count as the same invoice. A number is remembered for 90 days.
+- **Never forward when the subject or file name has** (default: `fiin`). A mail or file containing one of these words is skipped even if it matches a sender or keyword. A mail with several attachments still sends the ones that do not contain the word. Edit the list in the dashboard.
+
+## If the connection keeps dropping
+
+The listener re-arms the mailbox connection every minute and reconnects within a second. A quick reconnect is not shown on the dashboard; "Reconnecting" appears only if it lasts more than 20 seconds. Each drop is written to the GitHub Actions log with how long the connection had been up. Some mail hosts also limit how many IMAP connections one account can have, so close extra IMAP clients if it keeps happening. `IDLE_RESTART_SECONDS` (default 60) can be lowered further as a workflow variable.
+
 ## Things to know
 
 - Make sure IMAP is enabled in your webmail settings.
