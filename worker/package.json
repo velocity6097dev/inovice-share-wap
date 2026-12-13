@@ -1,0 +1,11 @@
+{
+  "name": "invoice-whatsapp-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.9",
+    "imapflow": "^1.0.164",
+    "mailparser": "^3.7.1",
+    "pino": "^9.0.0"
+  }
+}

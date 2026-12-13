@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice forwarder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EEF2F4; --panel:#FFFFFF; --ink:#13222C; --muted:#5A6B76; --line:#D3DCE2;
+  --accent:#0B6E5C; --accent-ink:#FFFFFF; --bad:#B23A2B; --good:#0B6E5C;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0E171C; --panel:#15222A; --ink:#E6EEF2; --muted:#8FA2AD; --line:#273943; --accent:#35B79B; --accent-ink:#06211B; --bad:#F08A7B; --good:#35B79B; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:880px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:22px;margin:0 0 4px;font-weight:600}
+.sub{color:var(--muted);margin:0 0 22px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:18px}
+h2{font-size:15px;margin:0 0 4px;font-weight:600}
+.hint{color:var(--muted);font-size:13px;margin:0 0 8px}
+textarea,input[type=password]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px}
+textarea{min-height:92px;resize:vertical}
+textarea:focus,input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{font:inherit;font-weight:500;background:var(--accent);color:var(--accent-ink);border:0;border-radius:6px;padding:9px 16px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+label.check{display:flex;gap:8px;align-items:center;margin-top:10px}
+#status{font-size:13px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--muted)}
+.s-sent{color:var(--good);font-weight:500}.s-error{color:var(--bad);font-weight:500}.s-skipped,.s-info{color:var(--muted)}
+.wrap{overflow-x:auto}
+#login{max-width:360px;margin:12vh auto 0}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+  <section id="login" class="panel">
+    <h1>Invoice forwarder</h1>
+    <p class="sub">Enter your admin password to continue.</p>
+    <input id="pw" type="password" placeholder="Admin password" autocomplete="current-password">
+    <div class="row" style="margin-top:12px"><button id="enter">Open dashboard</button><span id="loginmsg" style="color:var(--bad);font-size:13px"></span></div>
+  </section>
+
+  <section id="app" class="hide">
+    <h1>Invoice forwarder</h1>
+    <p class="sub" id="last">Last mail check: –</p>
+
+    <div class="panel">
+      <div class="grid">
+        <div>
+          <h2>Always forward mail from</h2>
+          <p class="hint">One email or domain per line, like billing@vendor.com or vendor.com.</p>
+          <textarea id="senders"></textarea>
+        </div>
+        <div>
+          <h2>Forward when subject or file name has</h2>
+          <p class="hint">One word or phrase per line.</p>
+          <textarea id="keywords"></textarea>
+        </div>
+      </div>
+      <div style="margin-top:18px">
+        <h2>Send to these WhatsApp numbers</h2>
+        <p class="hint">One per line, with country code and no plus sign, like 919876543210.</p>
+        <textarea id="recipients"></textarea>
+      </div>
+      <label class="check"><input type="checkbox" id="onlyPdf"> Send PDF attachments only</label>
+      <div class="row" style="margin-top:16px"><button id="save">Save settings</button><span id="status"></span></div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>Recent activity</h2><button class="ghost" id="refresh">Refresh</button></div>
+      <div class="wrap"><table>
+        <thead><tr><th>Time</th><th>Result</th><th>Details</th></tr></thead>
+        <tbody id="log"><tr><td colspan="3" style="color:var(--muted)">Nothing yet. Activity appears here after the first mail check.</td></tr></tbody>
+      </table></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const lines = (id) => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+let pass = sessionStorage.getItem('pw') || '';
+
+async function api(method, body) {
+  const r = await fetch('/api/state', {
+    method, headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function render(d) {
+  $('senders').value = d.config.senders.join('\n');
+  $('keywords').value = d.config.keywords.join('\n');
+  $('recipients').value = d.config.recipients.join('\n');
+  $('onlyPdf').checked = d.config.onlyPdf !== false;
+  $('last').textContent = d.lastRun ? 'Last mail check: ' + new Date(d.lastRun).toLocaleString() : 'Last mail check: not yet';
+  if (d.log.length) {
+    $('log').innerHTML = d.log.map(l => {
+      const det = [l.from && 'From ' + l.from, l.subject, l.file, l.to && 'to ' + l.to, l.msg].filter(Boolean).map(esc).join(' · ');
+      return `<tr><td>${esc(new Date(l.at).toLocaleString())}</td><td class="s-${esc(l.status)}">${esc(l.status)}</td><td>${det}</td></tr>`;
+    }).join('');
+  }
+}
+async function load() {
+  const d = await api('GET');
+  $('login').classList.add('hide'); $('app').classList.remove('hide');
+  render(d);
+}
+$('enter').onclick = async () => {
+  pass = $('pw').value; $('loginmsg').textContent = '';
+  try { await load(); sessionStorage.setItem('pw', pass); }
+  catch (e) { $('loginmsg').textContent = e.message; }
+};
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('enter').click(); });
+$('refresh').onclick = () => load().catch(e => $('status').textContent = e.message);
+$('save').onclick = async () => {
+  $('status').textContent = 'Saving…';
+  try {
+    await api('POST', { senders: lines('senders'), keywords: lines('keywords'), recipients: lines('recipients'), onlyPdf: $('onlyPdf').checked });
+    $('status').textContent = 'Saved. The next mail check will use these settings.';
+  } catch (e) { $('status').textContent = e.message; }
+};
+if (pass) load().catch(() => sessionStorage.removeItem('pw'));
+</script>
+</body>
+</html>
